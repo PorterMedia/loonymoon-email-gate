@@ -229,6 +229,13 @@ function lmeg_release_refresh_links() {
             }
         }
 
+        // The cover clip: one of the release's own tracks (fixes clips the old importer guessed wrong).
+        $probe = clone $r;
+        if (isset($changed['tracks'])) $probe->tracks = $changed['tracks'];
+        if (isset($changed['preview_url'])) $probe->preview_url = $changed['preview_url'];
+        $pv = (string) lmeg_release_preview_for($probe);
+        if ($pv !== '' && $pv !== (string) $probe->preview_url) $changed['preview_url'] = esc_url_raw($pv);
+
         if (count($changed) > 1) {
             $wpdb->update($t, $changed, ['id' => $r->id]);
             $rel = lmeg_release_get($r->id);
@@ -334,6 +341,44 @@ function lmeg_release_linked($rel) {
         ];
     }
     return $out;
+}
+
+/**
+ * The clip a release's cover button plays. It is always one of the release's
+ * own tracks when Apple gave us a tracklist: the track named like the release
+ * (the title track), else the first track with a preview. A clip pasted by
+ * hand that is not an Apple preview is kept as it is, and so is an Apple clip
+ * that belongs to one of the release's own tracks.
+ *
+ * Before 3.270.2 the importer took the first hit of an iTunes *search* for
+ * "artist + title", which was often another song (or another artist), so
+ * stored preview_url values can be wrong; this corrects them at display time
+ * and "Refresh links & tracklists" writes the corrected clip back.
+ */
+function lmeg_release_preview_for($r) {
+    $stored = trim((string) ($r->preview_url ?? ''));
+    $tl = json_decode((string) ($r->tracks ?? ''), true);
+    if (!is_array($tl)) $tl = json_decode(stripslashes((string) ($r->tracks ?? '')), true);
+    $own = [];
+    foreach ((array) $tl as $t) {
+        if (!is_array($t)) continue;
+        $u = trim((string) ($t['preview'] ?? $t['preview_url'] ?? ''));
+        if ($u !== '') $own[] = ['title' => (string) ($t['title'] ?? ''), 'preview' => $u];
+    }
+    if (!$own) return $stored;
+    $is_apple = (bool) preg_match('#^https?://[^/]*(apple\.com|mzstatic\.com)/#i', $stored);
+    if ($stored !== '' && !$is_apple) return $stored;
+    $base = function ($u) { return strtolower((string) basename((string) parse_url($u, PHP_URL_PATH))); };
+    if ($stored !== '') {
+        foreach ($own as $o) if ($base($o['preview']) === $base($stored)) return $stored;
+    }
+    $norm = function ($s) { return preg_replace('/[^a-z0-9]+/', '', strtolower(html_entity_decode((string) $s, ENT_QUOTES, 'UTF-8'))); };
+    $want = $norm(preg_replace('/\s+-\s+(single|ep)$/i', '', (string) ($r->title ?? '')));
+    if ($want !== '') {
+        foreach ($own as $o) if ($norm($o['title']) === $want) return $o['preview'];
+        foreach ($own as $o) { $n = $norm($o['title']); if ($n !== '' && strpos($n, $want) === 0) return $o['preview']; }
+    }
+    return $own[0]['preview'];
 }
 
 /** Public URL for a release: its WP release page, else its drop share link. */
@@ -534,7 +579,7 @@ function lmeg_shortcode_releases($atts = []) {
                 $url  = lmeg_release_public_url($r);
                 $date = ($show_date && !empty($r->release_at)) ? date_i18n('M j, Y', strtotime($r->release_at)) : '';
                 $pv = '';
-                $pv_url = trim((string) ($r->preview_url ?? ''));
+                $pv_url = trim((string) lmeg_release_preview_for($r));
                 if ($with_prev && $pv_url === '' && !empty($r->tracks)) {
                     // no release preview set: the first track that has one stands in
                     $tl = json_decode((string) $r->tracks, true);
@@ -836,9 +881,11 @@ function lmeg_release_create_from_import(array $f) {
         $tl = lmeg_itunes_album_tracks((int) $data['apple_id']);
         if ($tl) {
             $data['tracks'] = wp_json_encode($tl);
-            if ($data['preview_url'] === '' && !empty($tl[0]['preview'])) $data['preview_url'] = esc_url_raw($tl[0]['preview']);
         }
     }
+    // The cover clip comes from the release's own tracklist when there is one.
+    $pick = (string) lmeg_release_preview_for((object) $data);
+    if ($pick !== '') $data['preview_url'] = esc_url_raw($pick);
     $wpdb->insert($t, $data);
     $id = (int) $wpdb->insert_id;
     if (!$id) return 0;
@@ -872,10 +919,15 @@ function lmeg_release_import_selected() {
 
         // Streaming links (Spotify / Apple Music / Deezer) + best-effort preview.
         $links   = lmeg_release_streaming_links($r['clean_title'] ?? ($r['title'] ?? ''), $r['url'] ?? '', '');
+        // The preview comes from the release's own Apple tracklist (create_from_import).
+        // A search is only the fallback when there is no Apple id, and only a hit
+        // by this artist with this title counts.
         $preview = '';
-        if (function_exists('lmeg_itunes_search')) {
-            $hits = lmeg_itunes_search(trim($artist . ' ' . ($r['clean_title'] ?? $r['title'] ?? '')), 3);
-            if (!empty($hits[0]['preview_url'])) $preview = $hits[0]['preview_url'];
+        if (!$aid && function_exists('lmeg_itunes_search')) {
+            $want = strtolower(trim((string) ($r['clean_title'] ?? $r['title'] ?? '')));
+            foreach ((array) lmeg_itunes_search(trim($artist . ' ' . $want), 5) as $hit) {
+                if (stripos((string) $hit['artist'], $artist) !== false && strtolower(trim((string) $hit['title'])) === $want && !empty($hit['preview_url'])) { $preview = $hit['preview_url']; break; }
+            }
         }
         lmeg_release_create_from_import([
             'title'       => $r['clean_title'] ?? ($r['title'] ?? ''),
@@ -1102,7 +1154,7 @@ function lmeg_release_sync_product($rel) {
         'slug'        => $slug,
         'description' => ($rel->description ?: null),
         'cover_url'   => ($rel->artwork_url ?: null),
-        'preview_url' => (string) ($rel->preview_url ?? ''),
+        'preview_url' => (string) lmeg_release_preview_for($rel),
         'variants'    => ($variants ?: null),
         'preorder_at' => $preorder,
         'status'      => $status,
