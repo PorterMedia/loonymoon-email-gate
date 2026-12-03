@@ -346,9 +346,9 @@ function lmeg_release_linked($rel) {
 /**
  * The clip a release's cover button plays. It is always one of the release's
  * own tracks when Apple gave us a tracklist: the track named like the release
- * (the title track), else the first track with a preview. A clip pasted by
- * hand that is not an Apple preview is kept as it is, and so is an Apple clip
- * that belongs to one of the release's own tracks.
+ * (the title track); with no title track, a stored clip from one of its own
+ * tracks, else the first track with a preview. A clip pasted by hand that is
+ * not an Apple preview is always kept as it is.
  *
  * Before 3.270.2 the importer took the first hit of an iTunes *search* for
  * "artist + title", which was often another song (or another artist), so
@@ -368,15 +368,17 @@ function lmeg_release_preview_for($r) {
     if (!$own) return $stored;
     $is_apple = (bool) preg_match('#^https?://[^/]*(apple\.com|mzstatic\.com)/#i', $stored);
     if ($stored !== '' && !$is_apple) return $stored;
-    $base = function ($u) { return strtolower((string) basename((string) parse_url($u, PHP_URL_PATH))); };
-    if ($stored !== '') {
-        foreach ($own as $o) if ($base($o['preview']) === $base($stored)) return $stored;
-    }
+    // the title track, when the release has one
     $norm = function ($s) { return preg_replace('/[^a-z0-9]+/', '', strtolower(html_entity_decode((string) $s, ENT_QUOTES, 'UTF-8'))); };
     $want = $norm(preg_replace('/\s+-\s+(single|ep)$/i', '', (string) ($r->title ?? '')));
     if ($want !== '') {
         foreach ($own as $o) if ($norm($o['title']) === $want) return $o['preview'];
         foreach ($own as $o) { $n = $norm($o['title']); if ($n !== '' && strpos($n, $want) === 0) return $o['preview']; }
+    }
+    // no title track: a stored clip from one of its own tracks stays, else the first clip
+    $base = function ($u) { return strtolower((string) basename((string) parse_url($u, PHP_URL_PATH))); };
+    if ($stored !== '') {
+        foreach ($own as $o) if ($base($o['preview']) === $base($stored)) return $stored;
     }
     return $own[0]['preview'];
 }
