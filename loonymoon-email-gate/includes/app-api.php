@@ -40,8 +40,11 @@ function lmeg_app_releases_public($limit = 200) {
     if (!function_exists('lmeg_releases_table')) return [];
     global $wpdb;
     $t = lmeg_releases_table();
+    // Drafts with an open or upcoming app early-access window are shown too.
+    $early = function_exists('lmeg_app_early_active_ids') ? array_map('intval', lmeg_app_early_active_ids()) : [];
+    $or = $early ? ' OR id IN (' . implode(',', $early) . ')' : '';
     return (array) $wpdb->get_results($wpdb->prepare(
-        "SELECT * FROM $t WHERE status <> 'draft' ORDER BY COALESCE(release_at, created_at) DESC, id DESC LIMIT %d",
+        "SELECT * FROM $t WHERE (status <> 'draft'$or) ORDER BY COALESCE(release_at, created_at) DESC, id DESC LIMIT %d",
         (int) $limit
     ));
 }
@@ -130,6 +133,7 @@ function lmeg_app_release_json($r, $full = false) {
         'artwork_lg' => lmeg_app_artwork($r->artwork_url ?? '', 1200),
         'preview'    => (string) $preview,
         'track_count'=> count($tracks),
+        'early'      => function_exists('lmeg_app_early_json') ? lmeg_app_early_json((int) $r->id) : null,
     ];
     if ($full) {
         $out['tracks']      = $tracks;
@@ -147,7 +151,8 @@ function lmeg_app_rest_releases(WP_REST_Request $req) {
 
 function lmeg_app_rest_release(WP_REST_Request $req) {
     $r = function_exists('lmeg_release_get') ? lmeg_release_get((int) $req['id']) : null;
-    if (!$r || $r->status === 'draft') return new WP_Error('not_found', 'Release not found', ['status' => 404]);
+    $early_open = $r && function_exists('lmeg_app_early_json') && lmeg_app_early_json((int) $r->id);
+    if (!$r || ($r->status === 'draft' && !$early_open)) return new WP_Error('not_found', 'Release not found', ['status' => 404]);
     return lmeg_app_response(lmeg_app_release_json($r, true));
 }
 
@@ -237,10 +242,19 @@ function lmeg_app_rest_show(WP_REST_Request $req) {
 function lmeg_app_rest_home(WP_REST_Request $req) {
     $rels = lmeg_app_releases_public(7);
     $now  = current_time('Y-m-d');
-    // Hero: the newest release that is out (a future-dated one waits its turn).
+    // Hero: an app early-access release (live, then counting down) wins;
+    // otherwise the newest release that is out (a future-dated one waits its turn).
     $hero = null;
-    foreach ($rels as $r) {
-        if (empty($r->release_at) || substr($r->release_at, 0, 10) <= $now) { $hero = $r; break; }
+    foreach (['live', 'upcoming'] as $want) {
+        foreach ($rels as $r) {
+            $e = function_exists('lmeg_app_early_json') ? lmeg_app_early_json((int) $r->id) : null;
+            if ($e && $e['state'] === $want) { $hero = $r; break 2; }
+        }
+    }
+    if (!$hero) {
+        foreach ($rels as $r) {
+            if (empty($r->release_at) || substr($r->release_at, 0, 10) <= $now) { $hero = $r; break; }
+        }
     }
     $latest = [];
     foreach ($rels as $r) {
@@ -257,6 +271,9 @@ function lmeg_app_rest_home(WP_REST_Request $req) {
     if ($hero_json) {
         $hero_json['label'] = lmeg_app_release_type($hero, lmeg_app_tracks($hero)) === 'Single' ? 'New single' : 'New ' . strtolower(lmeg_app_release_type($hero, lmeg_app_tracks($hero)));
         $hero_json['label'] .= ($hero_json['date'] && $hero_json['date'] <= $now) ? ' · Out now' : '';
+        if (!empty($hero_json['early'])) {
+            $hero_json['label'] = $hero_json['early']['state'] === 'live' ? 'Hear it first · Only in the app' : 'Hear it first in the app';
+        }
     }
     $next = lmeg_app_shows_query(true, 1);
     return lmeg_app_response([
@@ -270,9 +287,9 @@ function lmeg_app_rest_home(WP_REST_Request $req) {
     ]);
 }
 
-/** JSON with a short public cache: content changes a few times a week at most. */
+/** JSON the phone must revalidate each time: early-access windows open and close on the minute. */
 function lmeg_app_response($data) {
     $res = rest_ensure_response($data);
-    $res->header('Cache-Control', 'public, max-age=120');
+    $res->header('Cache-Control', 'no-cache, max-age=0');
     return $res;
 }
