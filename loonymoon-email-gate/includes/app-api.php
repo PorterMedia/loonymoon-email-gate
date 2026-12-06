@@ -184,12 +184,14 @@ function lmeg_app_show_json($d) {
         'is_past'  => $date < $today,
         'is_today' => $date === $today,
         'tickets'  => $tickets,
-        // Phase 3 replaces this with the presales table (window, code claim).
-        'presale'  => $presale !== '' ? [
-            'state'        => 'link',
-            'url'          => $presale_link,
-            'members_only' => !empty($d->presale_members_only),
-        ] : null,
+        // An app presale (codes, window) wins; otherwise the plain presale link from Fanloop › Tour.
+        'presale'  => (function_exists('lmeg_presale_for_show') && ($ps = lmeg_presale_for_show((int) $d->id)))
+            ? lmeg_presale_json($ps, $GLOBALS['lmeg_app_fan'] ?? null)
+            : ($presale !== '' ? [
+                'state'        => 'link',
+                'url'          => $presale_link,
+                'members_only' => !empty($d->presale_members_only),
+            ] : null),
         'moments_count' => function_exists('lmeg_app_moments_count') ? lmeg_app_moments_count((int) $d->id) : 0,
         'setlist'       => [],
     ];
@@ -269,7 +271,8 @@ function lmeg_app_rest_home(WP_REST_Request $req) {
     // Presales: upcoming dates with a presale link (Phase 3: real windows + distance from the fan's city).
     $presales = [];
     foreach (lmeg_app_shows_query(true, 20) as $d) {
-        if (!empty($d->presale_url)) $presales[] = lmeg_app_show_json($d);
+        $sj = lmeg_app_show_json($d);
+        if ($sj['presale'] && ($sj['presale']['state'] ?? '') !== 'ended') $presales[] = $sj;
     }
     $hero_json = $hero ? lmeg_app_release_json($hero, true) : null;
     if ($hero_json) {

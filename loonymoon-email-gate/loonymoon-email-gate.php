@@ -3,7 +3,7 @@
  * Plugin Name: Fanloop
  * Plugin URI:  https://loonymoonchild.com/
  * Description: Gate post content behind an email or phone opt-in. Captures address fields, broadcasts to subscribers via Brevo (email) and Twilio (SMS).
- * Version: 3.275.0
+ * Version: 3.276.0
  * Author:      Porter Media
  * License:     GPL-2.0+
  * Text Domain: loonymoon-email-gate
@@ -13,7 +13,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('LMEG_VERSION',     '3.275.0');
+define('LMEG_VERSION',     '3.276.0');
 define('LMEG_DB_VERSION',  '3.105.0');
 define('LMEG_TABLE',       'lmeg_subscribers');
 define('LMEG_OPTION',      'lmeg_settings');
@@ -123,6 +123,7 @@ require_once LMEG_PLUGIN_DIR . 'includes/app-early.php';
 require_once LMEG_PLUGIN_DIR . 'includes/app-settings.php';
 require_once LMEG_PLUGIN_DIR . 'includes/app-moments.php';
 require_once LMEG_PLUGIN_DIR . 'includes/app-accounts.php';
+require_once LMEG_PLUGIN_DIR . 'includes/app-presales.php';
 require_once LMEG_PLUGIN_DIR . 'includes/presaves.php';
 require_once LMEG_PLUGIN_DIR . 'includes/ai.php';
 require_once LMEG_PLUGIN_DIR . 'includes/social.php';

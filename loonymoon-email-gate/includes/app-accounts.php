@@ -510,14 +510,16 @@ function lmeg_app_rest_device(WP_REST_Request $req) {
  * Push sending (Expo push service)
  * ------------------------------------------------------------------------- */
 
-add_action('lmeg_app_push_send', 'lmeg_app_push_send');
+add_action('lmeg_app_push_send', 'lmeg_app_push_send', 10, 3);
 
 /**
  * Send one push to every device that wants its topic (and is in its city, if
  * set). Skips devices that already had 3 pushes in 7 days, except presales.
+ * $fan_ids: send only to these fans' devices (e.g. presale reminders), still
+ * filtered by topic. City may be a comma-separated list.
  * Returns ['sent' => n, 'skipped' => n, 'failed' => n].
  */
-function lmeg_app_push_send($push_id, $only_device = '') {
+function lmeg_app_push_send($push_id, $only_device = '', $fan_ids = null) {
     global $wpdb;
     $p = $wpdb->get_row($wpdb->prepare("SELECT * FROM " . lmeg_app_t('pushes') . " WHERE id = %d", (int) $push_id));
     if (!$p) return null;
@@ -531,7 +533,13 @@ function lmeg_app_push_send($push_id, $only_device = '') {
     else {
         $sql .= ' AND d.topics LIKE %s';
         $args[] = '%"' . $wpdb->esc_like($p->topic) . '"%';
-        if ($p->city !== '') { $sql .= ' AND s.city = %s'; $args[] = $p->city; }
+        $cities = array_filter(array_map('trim', explode(',', (string) $p->city)));
+        if ($cities) { $sql .= ' AND s.city IN (' . implode(',', array_fill(0, count($cities), '%s')) . ')'; $args = array_merge($args, $cities); }
+        if (is_array($fan_ids)) {
+            $ids = array_filter(array_map('intval', $fan_ids));
+            if (!$ids) $ids = [0];
+            $sql .= ' AND d.fan_id IN (' . implode(',', $ids) . ')';
+        }
     }
     $rows = (array) $wpdb->get_results($args ? $wpdb->prepare($sql, $args) : $sql);
     $since = gmdate('Y-m-d H:i:s', current_time('timestamp') - 7 * DAY_IN_SECONDS);
