@@ -190,7 +190,7 @@ function lmeg_app_show_json($d) {
             'url'          => $presale_link,
             'members_only' => !empty($d->presale_members_only),
         ] : null,
-        'moments_count' => 0,
+        'moments_count' => function_exists('lmeg_app_moments_count') ? lmeg_app_moments_count((int) $d->id) : 0,
         'setlist'       => [],
     ];
 }
@@ -236,7 +236,6 @@ function lmeg_app_rest_show(WP_REST_Request $req) {
     $d = $wpdb->get_row($wpdb->prepare("SELECT * FROM $t WHERE id = %d", (int) $req['id']));
     if (!$d) return new WP_Error('not_found', 'Show not found', ['status' => 404]);
     $out = lmeg_app_show_json($d);
-    $out['moments'] = [];
     return lmeg_app_response($out);
 }
 
@@ -287,7 +286,7 @@ function lmeg_app_rest_home(WP_REST_Request $req) {
         'presales'  => $presales,
         'next_show' => $next ? lmeg_app_show_json($next[0]) : null,
         'drop'      => apply_filters('fanloop_app_drop', null), // Phase 4: Shopify app-only product
-        'moments'   => [],                                     // Phase 5
+        'moments'   => function_exists('lmeg_app_moments_featured_recent') ? lmeg_app_moments_featured_recent() : null,
         'latest'    => $latest,
     ]);
 }
