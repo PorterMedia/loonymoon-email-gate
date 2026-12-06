@@ -54,6 +54,17 @@ function lmeg_app_rest_config() {
     foreach (array_keys(lmeg_app_settings_images()) as $k) {
         $out[$k] = !empty($s[$k]) ? esc_url_raw($s[$k]) : null; // null → the app uses its bundled photo
     }
+    // Shop: the app reads products straight from Shopify's Storefront API with
+    // this (public, read-only) token. Products published to the app's sales
+    // channel are the only ones the token can see, so app-only stays app-only.
+    $domain = trim((string) ($s['shop_domain'] ?? ''));
+    $out['shop'] = $domain === '' ? null : [
+        'domain'      => $domain,
+        'token'       => (string) ($s['storefront_token'] ?? ''),
+        'api_version' => (string) ($s['storefront_version'] ?? '2025-10'),
+        'member_code' => (string) ($s['member_code'] ?? ''),
+        'demo'        => $domain === 'mock.shop',
+    ];
     $res = rest_ensure_response($out);
     $res->header('Cache-Control', 'no-cache, max-age=0');
     return $res;
@@ -77,6 +88,10 @@ function lmeg_app_settings_page() {
             $s[$k] = esc_url_raw(trim(wp_unslash($_POST[$k] ?? '')));
         }
         $s['landmarks'] = sanitize_textarea_field(wp_unslash($_POST['landmarks'] ?? ''));
+        $s['shop_domain'] = strtolower(preg_replace('#^https?://|/.*$#', '', trim(sanitize_text_field(wp_unslash($_POST['shop_domain'] ?? '')))));
+        $s['storefront_token'] = trim(sanitize_text_field(wp_unslash($_POST['storefront_token'] ?? '')));
+        $s['storefront_version'] = preg_replace('/[^0-9-]/', '', (string) ($_POST['storefront_version'] ?? '')) ?: '2025-10';
+        $s['member_code'] = strtoupper(trim(sanitize_text_field(wp_unslash($_POST['member_code'] ?? ''))));
         update_option(LMEG_APP_SETTINGS_OPT, $s, false);
         $notice = '<div class="notice notice-success"><p>Saved. Fans see it the next time they open the app.</p></div>';
     }
@@ -116,6 +131,19 @@ function lmeg_app_settings_page() {
                 <tr><th scope="row"><label for="lmeg-app-landmarks">Landmark stages</label></th><td>
                     <textarea id="lmeg-app-landmarks" name="landmarks" rows="10" class="large-text code"><?php echo esc_textarea($landmarks); ?></textarea>
                     <p class="description">Shown under Shows. One per line: <code>Name · City | https://video-link</code>. The link is optional.</p>
+                </td></tr>
+                <tr><th colspan="2"><h2 style="margin:12px 0 0;">Shop</h2></th></tr>
+                <tr><th scope="row"><label for="lmeg-shop-domain">Shopify store</label></th><td>
+                    <input id="lmeg-shop-domain" name="shop_domain" class="regular-text" value="<?php echo esc_attr($s['shop_domain'] ?? ''); ?>" placeholder="thehallucination.myshopify.com">
+                    <p class="description">The store's myshopify.com address. <code>mock.shop</code> is Shopify's demo store, for testing. Leave empty to hide products.</p>
+                </td></tr>
+                <tr><th scope="row"><label for="lmeg-shop-token">Storefront API token</label></th><td>
+                    <input id="lmeg-shop-token" name="storefront_token" class="regular-text" value="<?php echo esc_attr($s['storefront_token'] ?? ''); ?>" autocomplete="off">
+                    <p class="description">From a Shopify custom app with Storefront API access (it is public by design). Publish app-only products <strong>only</strong> to that app's sales channel so they never show on the web shop. API version <input name="storefront_version" value="<?php echo esc_attr($s['storefront_version'] ?? '2025-10'); ?>" style="width:100px;"></p>
+                </td></tr>
+                <tr><th scope="row"><label for="lmeg-shop-code">Member discount code</label></th><td>
+                    <input id="lmeg-shop-code" name="member_code" value="<?php echo esc_attr($s['member_code'] ?? ''); ?>" placeholder="NATION" style="width:180px;text-transform:uppercase;">
+                    <p class="description">A Shopify discount code the app adds to signed-in fans' bags (member pricing). Limit it to one use per customer in Shopify.</p>
                 </td></tr>
             </table>
             <?php submit_button('Save app settings'); ?>
