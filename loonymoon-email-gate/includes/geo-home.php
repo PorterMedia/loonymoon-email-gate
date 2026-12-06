@@ -32,7 +32,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-if (!defined('LMEG_HOME_DB_VERSION')) define('LMEG_HOME_DB_VERSION', '1');
+if (!defined('LMEG_HOME_DB_VERSION')) define('LMEG_HOME_DB_VERSION', '2');
 if (!defined('LMEG_HOME_WINDOW_DAYS')) define('LMEG_HOME_WINDOW_DAYS', 180);
 
 function lmeg_fan_geo_table()  { global $wpdb; return $wpdb->prefix . 'lmeg_fan_geo'; }
@@ -52,13 +52,13 @@ function lmeg_home_maybe_install() {
         city VARCHAR(120) NOT NULL DEFAULT '',
         region VARCHAR(120) NOT NULL DEFAULT '',
         country CHAR(2) NOT NULL DEFAULT '',
-        signal VARCHAR(10) NOT NULL DEFAULT 'click',
+        `signal` VARCHAR(10) NOT NULL DEFAULT 'click',
         hits INT UNSIGNED NOT NULL DEFAULT 0,
         days INT UNSIGNED NOT NULL DEFAULT 0,
         first_seen DATE NULL,
         last_seen DATE NULL,
         PRIMARY KEY (id),
-        UNIQUE KEY place (subscriber_id, city, region, country, signal),
+        UNIQUE KEY place (subscriber_id, city, region, country, `signal`),
         KEY subscriber_id (subscriber_id)
     ) $charset;");
     dbDelta("CREATE TABLE $home (
@@ -221,7 +221,7 @@ function lmeg_home_note_place($sid, $place, $signal, $date) {
 
     $row = $wpdb->get_row($wpdb->prepare(
         "SELECT id, hits, days, first_seen, last_seen FROM $t
-          WHERE subscriber_id = %d AND city = %s AND region = %s AND country = %s AND signal = %s",
+          WHERE subscriber_id = %d AND city = %s AND region = %s AND country = %s AND `signal` = %s",
         $sid, $city, $region, $country, $signal));
     if ($row) {
         $new_day = (substr((string) $row->last_seen, 0, 10) !== $date);
@@ -244,7 +244,7 @@ function lmeg_home_history($sid) {
     $t = lmeg_fan_geo_table();
     if (!lmeg_home_has_table($t)) return [];
     return (array) $wpdb->get_results($wpdb->prepare(
-        "SELECT city, region, country, signal, hits, days, first_seen, last_seen
+        "SELECT city, region, country, `signal`, hits, days, first_seen, last_seen
            FROM $t WHERE subscriber_id = %d ORDER BY last_seen DESC, hits DESC", (int) $sid), ARRAY_A);
 }
 

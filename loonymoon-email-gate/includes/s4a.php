@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
 
 // v2: meta TEXT → MEDIUMTEXT (per-song daily series for the top 20 songs is
 // ~120KB — TEXT's 64KB cap would truncate the JSON, or fail the insert in strict mode).
-if (!defined('LMEG_S4A_DB_VERSION')) define('LMEG_S4A_DB_VERSION', '2');
+if (!defined('LMEG_S4A_DB_VERSION')) define('LMEG_S4A_DB_VERSION', '3');
 
 function lmeg_s4a_table() { global $wpdb; return $wpdb->prefix . 'lmeg_s4a_snapshots'; }
 
@@ -33,7 +33,7 @@ function lmeg_s4a_maybe_install() {
         id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
         artist VARCHAR(120) NOT NULL DEFAULT '',
         captured_date DATE NOT NULL,
-        window VARCHAR(8) NOT NULL DEFAULT '28d',
+        `window` VARCHAR(8) NOT NULL DEFAULT '28d',
         monthly_listeners BIGINT NULL,
         streams BIGINT NULL,
         mal BIGINT NULL,
@@ -51,7 +51,7 @@ function lmeg_s4a_maybe_install() {
         source VARCHAR(16) NOT NULL DEFAULT 'paste',
         created_at DATETIME NOT NULL,
         PRIMARY KEY (id),
-        UNIQUE KEY artist_date_win (artist, captured_date, window),
+        UNIQUE KEY artist_date_win (artist, captured_date, `window`),
         KEY artist (artist)
     ) $charset;");
     update_option('lmeg_s4a_db_version', LMEG_S4A_DB_VERSION);
@@ -317,7 +317,7 @@ function lmeg_s4a_store($rows, $source = 'paste') {
         $r['source']     = in_array($source, ['paste', 'push'], true) ? $source : 'paste';
         $r['created_at'] = current_time('mysql');
         $exists = $wpdb->get_var($wpdb->prepare(
-            "SELECT id FROM $t WHERE artist = %s AND captured_date = %s AND window = %s",
+            "SELECT id FROM $t WHERE artist = %s AND captured_date = %s AND `window` = %s",
             $r['artist'], $r['captured_date'], $r['window']
         ));
         if ($exists) { $wpdb->update($t, $r, ['id' => (int) $exists]); }
@@ -329,7 +329,7 @@ function lmeg_s4a_store($rows, $source = 'paste') {
         $sid = lmeg_s4a_row_spotify_id($r);
         if ($sid !== '' && $mine !== '' && strcasecmp((string) $r['artist'], $mine) === 0) {
             $wpdb->query($wpdb->prepare(
-                "DELETE FROM $t WHERE artist <> %s AND captured_date = %s AND window = %s AND meta LIKE %s",
+                "DELETE FROM $t WHERE artist <> %s AND captured_date = %s AND `window` = %s AND meta LIKE %s",
                 $r['artist'], $r['captured_date'], $r['window'], '%' . $wpdb->esc_like('"spotify_artist_id":"' . $sid . '"') . '%'
             ));
         }
@@ -476,7 +476,7 @@ function lmeg_s4a_latest($artist = null, $window = '28d') {
     global $wpdb;
     $artist = $artist ?: lmeg_artist();
     return $wpdb->get_row($wpdb->prepare(
-        "SELECT * FROM " . lmeg_s4a_table() . " WHERE artist = %s AND window = %s ORDER BY captured_date DESC LIMIT 1",
+        "SELECT * FROM " . lmeg_s4a_table() . " WHERE artist = %s AND `window` = %s ORDER BY captured_date DESC LIMIT 1",
         $artist, $window
     ));
 }
@@ -492,14 +492,14 @@ function lmeg_s4a_at($artist, $window, $on_or_before) {
     $t = lmeg_s4a_table();
     $row = $wpdb->get_row($wpdb->prepare(
         "SELECT captured_date, monthly_listeners, JSON_EXTRACT(meta, '$.countries') AS countries FROM $t
-         WHERE artist = %s AND window = %s AND captured_date <= %s ORDER BY captured_date DESC LIMIT 1",
+         WHERE artist = %s AND `window` = %s AND captured_date <= %s ORDER BY captured_date DESC LIMIT 1",
         $artist, $window, $on_or_before
     ));
     if ($wpdb->last_error) {
         $wpdb->last_error = '';
         $row = $wpdb->get_row($wpdb->prepare(
             "SELECT captured_date, monthly_listeners, meta FROM $t
-             WHERE artist = %s AND window = %s AND captured_date <= %s ORDER BY captured_date DESC LIMIT 1",
+             WHERE artist = %s AND `window` = %s AND captured_date <= %s ORDER BY captured_date DESC LIMIT 1",
             $artist, $window, $on_or_before
         ));
         if ($row && isset($row->meta)) { $m = json_decode((string) $row->meta, true); $row->countries = wp_json_encode($m['countries'] ?? []); unset($row->meta); }
@@ -512,7 +512,7 @@ function lmeg_s4a_prev($artist, $window, $before_date) {
     global $wpdb;
     $artist = $artist ?: lmeg_artist();
     return $wpdb->get_row($wpdb->prepare(
-        "SELECT * FROM " . lmeg_s4a_table() . " WHERE artist = %s AND window = %s AND captured_date < %s ORDER BY captured_date DESC LIMIT 1",
+        "SELECT * FROM " . lmeg_s4a_table() . " WHERE artist = %s AND `window` = %s AND captured_date < %s ORDER BY captured_date DESC LIMIT 1",
         $artist, $window, $before_date
     ));
 }
@@ -525,7 +525,7 @@ function lmeg_s4a_series($metric, $artist = null, $window = '28d', $limit = 60) 
     $artist = $artist ?: lmeg_artist();
     $rows = $wpdb->get_results($wpdb->prepare(
         "SELECT captured_date, `$metric` v FROM " . lmeg_s4a_table() . "
-         WHERE artist = %s AND window = %s AND `$metric` IS NOT NULL
+         WHERE artist = %s AND `window` = %s AND `$metric` IS NOT NULL
          ORDER BY captured_date ASC LIMIT %d", $artist, $window, (int) $limit
     ));
     return $rows;
@@ -544,14 +544,14 @@ function lmeg_s4a_history($artist = null, $window = '28d', $limit = 120) {
     // aren't available.
     $rows = $wpdb->get_results($wpdb->prepare(
         "SELECT captured_date, top_songs, JSON_EXTRACT(meta, '$.songs_7d') AS songs_7d FROM $t
-         WHERE artist = %s AND window = %s
+         WHERE artist = %s AND `window` = %s
          ORDER BY captured_date ASC LIMIT %d", $artist, $window, (int) $limit
     ));
     if ($wpdb->last_error) {
         $wpdb->last_error = '';
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT captured_date, top_songs, meta FROM $t
-             WHERE artist = %s AND window = %s
+             WHERE artist = %s AND `window` = %s
              ORDER BY captured_date ASC LIMIT %d", $artist, $window, (int) $limit
         ));
     }
