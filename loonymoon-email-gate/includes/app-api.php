@@ -207,6 +207,11 @@ function lmeg_app_shows_query($upcoming, $limit) {
 }
 
 function lmeg_app_landmarks() {
+    // Fanloop › App settings wins; otherwise the theme's list.
+    if (function_exists('lmeg_app_settings_landmarks')) {
+        $own = lmeg_app_settings_landmarks();
+        if ($own !== null) return $own;
+    }
     $out = [];
     foreach ((array) apply_filters('fanloop_app_landmarks', []) as $l) {
         $l = (array) $l;
