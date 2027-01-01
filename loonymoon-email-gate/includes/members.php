@@ -83,6 +83,63 @@ function lmeg_current_member() {
 }
 
 /* ---------------------------------------------------------------------------
+ * Pages made for one fan are never stored
+ *
+ * Hosts and CDNs keep copies of pages and hand them to the next visitor. A
+ * page drawn for a signed-in fan (their address, an unlocked post, a presale
+ * button) must not become one of those copies. Any request that carries a
+ * fan's cookie, or one of our ?lmeg_… links, tells every cache to stay out.
+ * Everyone else still gets the fast stored page.
+ *
+ * Runs at init because the account pages are drawn there, and again at
+ * template_redirect for anyone signed in along the way.
+ * ------------------------------------------------------------------------- */
+
+function lmeg_request_is_personal() {
+    $personal = !empty($_COOKIE[LMEG_MEMBER_COOKIE]) || !empty($_COOKIE[LMEG_COOKIE]);
+    if (!$personal) {
+        foreach (array_keys($_GET) as $k) {
+            if (strpos((string) $k, 'lmeg_') === 0) { $personal = true; break; }
+        }
+    }
+    return (bool) apply_filters('lmeg_request_is_personal', $personal);
+}
+
+add_action('init', 'lmeg_keep_personal_pages_out_of_caches', 0);
+add_action('template_redirect', 'lmeg_keep_personal_pages_out_of_caches', 0);
+function lmeg_keep_personal_pages_out_of_caches() {
+    if (is_admin() || wp_doing_cron() || !lmeg_request_is_personal()) return;
+
+    // WordPress cache plugins
+    if (!defined('DONOTCACHEPAGE')) define('DONOTCACHEPAGE', true);
+    do_action('litespeed_control_set_nocache', 'Fanloop: page made for one fan');
+
+    // the host, the CDN and the browser
+    if (headers_sent()) return;
+    nocache_headers();
+    header('Cache-Control: no-cache, must-revalidate, max-age=0, no-store, private');
+    header('CDN-Cache-Control: no-store');
+    header('Surrogate-Control: no-store');
+    header('X-LiteSpeed-Cache-Control: no-cache');
+    header('X-Accel-Expires: 0');
+}
+
+/**
+ * A fan's address, shortened so they know it's theirs and nobody else learns
+ * it: "fa…@gmail.com", "…4567". The second safeguard, for a cache that
+ * ignores the headers above.
+ */
+function lmeg_mask_contact($member) {
+    $email = (string) ($member->email ?? '');
+    if ($email !== '' && strpos($email, '@') !== false) {
+        list($name, $domain) = explode('@', $email, 2);
+        return substr($name, 0, strlen($name) > 3 ? 2 : 1) . '…@' . $domain;
+    }
+    $phone = (string) ($member->phone ?? '');
+    return $phone !== '' ? '…' . substr($phone, -4) : '';
+}
+
+/* ---------------------------------------------------------------------------
  * Tiers
  * ------------------------------------------------------------------------- */
 
@@ -792,7 +849,7 @@ function lmeg_paywall_html_v2($post_id) {
 
                 <?php elseif ($member) : ?>
                     <p class="lmeg-paywall__member">
-                        Signed in as <strong><?php echo esc_html($member->email ?: $member->phone); ?></strong>.
+                        Signed in as <strong><?php echo esc_html(lmeg_mask_contact($member)); ?></strong>.
                         <a href="?lmeg_member=logout" style="opacity:.7;">Not you?</a>
                     </p>
                     <?php if ($is_soft) :
@@ -989,7 +1046,7 @@ function lmeg_paywall_html_v1($post_id) {
                 </div>
             <?php else : ?>
                 <p class="lmeg-paywall__member">
-                    Signed in as <strong><?php echo esc_html($member->email ?: $member->phone); ?></strong>.
+                    Signed in as <strong><?php echo esc_html(lmeg_mask_contact($member)); ?></strong>.
                     <a href="?lmeg_member=logout" style="opacity:.7;">Not you?</a>
                 </p>
             <?php endif; ?>

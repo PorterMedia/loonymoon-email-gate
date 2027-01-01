@@ -151,11 +151,10 @@ function lmeg_shortcode_signup($atts = []) {
 
             <?php if ($member) : ?>
                 <p class="lmeg-embed__member">
-                    ✓ You&rsquo;re on the list as <strong><?php echo esc_html($member->email ?: $member->phone); ?></strong>.
+                    ✓ You&rsquo;re on the list as <strong><?php echo esc_html(lmeg_mask_contact($member)); ?></strong>.
                     <a href="?lmeg_member=logout" style="opacity:.7;">Not you?</a>
                 </p>
                 <?php if ((int) $atts['tour_notify']) : ?><input type="hidden" name="lmeg_tour_notify" value="<?php echo (int) $atts['tour_notify']; ?>" /><?php endif; ?>
-                <?php if ($member->email) : ?><input type="hidden" name="email" value="<?php echo esc_attr($member->email); ?>" /><?php endif; ?>
                 <?php if ($contest_join) : ?>
                     <input type="hidden" name="lmeg_contest_join" value="<?php echo (int) $contest_join; ?>" />
                     <button type="submit" name="lmeg_after" value="free" class="lmeg-button lmeg-embed__button"><?php echo esc_html($atts['button']); ?></button>
@@ -354,7 +353,7 @@ function lmeg_shortcode_premium($atts = []) {
                 </div>
             <?php else : ?>
                 <p class="lmeg-embed__member">
-                    Signed in as <strong><?php echo esc_html($member->email ?: $member->phone); ?></strong>.
+                    Signed in as <strong><?php echo esc_html(lmeg_mask_contact($member)); ?></strong>.
                     <a href="?lmeg_member=logout" style="opacity:.7;">Not you?</a>
                 </p>
             <?php endif; ?>
